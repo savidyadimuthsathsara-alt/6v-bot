@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#050508">
+  <title>DIMUWA MINI BOT V6</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/css/intlTelInput.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    
+    /* Live Background Styling */
+    body {
+      min-height: 100vh;
+      font-family: Inter, Arial, Helvetica, sans-serif;
+      background-color: #030305;
+      color: #ffffff;
+      overflow-x: hidden;
+    }
+    
+    #bg-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(to bottom, #020204, #0a0a12);
+    }
+    header, main, footer { position: relative; z-index: 1; }
+    .auth-screen { background: radial-gradient(circle at 15% 15%, rgba(255,45,85,.24), transparent 42%), radial-gradient(circle at 85% 85%, rgba(95,45,255,.18), transparent 40%), rgba(3,3,5,.72); backdrop-filter: blur(2px); overflow-y:auto; }
+    .auth-card { position:relative; animation: authCardEnter .75s cubic-bezier(.2,.8,.2,1) both, authCardGlow 3s ease-in-out infinite alternate; }
+    .auth-card::before { content:""; position:absolute; inset:-1px; border-radius:inherit; padding:1px; background:linear-gradient(130deg,rgba(255,45,85,.9),rgba(255,255,255,.08),rgba(125,75,255,.8)); -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; pointer-events:none; }
+    .auth-card img { animation: authLogoFloat 2.8s ease-in-out infinite; }
+    .auth-card h1 { animation: authTextEnter .7s .12s both; }
+    .auth-input { width:100%; padding:13px 14px; border:1px solid rgba(255,255,255,.13); border-radius:12px; background:rgba(0,0,0,.38); color:#fff; outline:none; transition:border-color .2s, box-shadow .2s; }
+    .auth-input:focus { border-color:#ff2d55; box-shadow:0 0 0 3px rgba(255,45,85,.15); }
+    .auth-actions button { transition:transform .2s, filter .2s, box-shadow .2s; }
+    .auth-actions button:hover { transform:translateY(-2px); filter:brightness(1.12); box-shadow:0 8px 24px rgba(255,45,85,.24); }
+    @keyframes authCardEnter { from { opacity:0; transform:translateY(22px) scale(.97); } to { opacity:1; transform:translateY(0) scale(1); } }
+    @keyframes authCardGlow { from { box-shadow:0 20px 65px rgba(0,0,0,.55),0 0 12px rgba(255,45,85,.08); } to { box-shadow:0 24px 80px rgba(0,0,0,.62),0 0 28px rgba(255,45,85,.18); } }
+    @keyframes authLogoFloat { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
+    @keyframes authTextEnter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    @media (prefers-reduced-motion: reduce) { .auth-card, .auth-card img, .auth-card h1, .auth-actions button { animation:none; transition:none; } }
+
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    .container { width: min(1180px, calc(100% - 30px)); margin: auto; position: relative; z-index: 1; }
+    
+    /* Glassmorphism Header */
+    header {
+      position: sticky; top: 0; z-index: 1000;
+      backdrop-filter: blur(15px);
+      background: rgba(5, 5, 10, 0.4);
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+    }
+    
+    .nav { min-height: 75px; display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img {
+      width: 48px; height: 48px; border-radius: 12px; object-fit: cover;
+      border: 1px solid rgba(255,255,255,0.2); 
+      box-shadow: 0 0 15px rgba(255, 45, 85, 0.6);
+      animation: pulseGlow 2s infinite alternate;
+    }
+    
+    @keyframes pulseGlow {
+      from { box-shadow: 0 0 10px rgba(255, 45, 85, 0.4); }
+      to { box-shadow: 0 0 25px rgba(255, 45, 85, 0.9); }
+    }
+
+    .brand-title { font-size: 19px; font-weight: 900; letter-spacing: 1px; color: #fff; }
+    .brand-sub { font-size: 11px; color: #ff2d55; margin-top: 2px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;}
+    
+    .menu-btn { border:1px solid rgba(255,255,255,.15); background:rgba(255,255,255,.06); color:#fff; padding:10px 13px; border-radius:12px; font-size:20px; }
+    .auth-screen { position:fixed; inset:0; z-index:9000; display:flex; align-items:center; justify-content:center; padding:22px; background:radial-gradient(circle at top,#241018,#030305 65%); }
+    .auth-card { width:min(420px,100%); text-align:center; padding:34px 26px; border:1px solid rgba(255,255,255,.12); border-radius:24px; background:rgba(20,20,25,.92); box-shadow:0 25px 80px #000; }
+    .auth-card img { width:68px;height:68px;border-radius:18px; margin-bottom:16px; }
+    .google-btn { display:flex; justify-content:center; align-items:center; gap:12px; width:100%; margin-top:12px; padding:14px; border:0; border-radius:12px; background:linear-gradient(135deg,#ff2d55,#a30022); color:#fff; font-weight:800; }
+    .auth-input { margin-top:10px; }
+    .auth-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .auth-actions button { margin:0; }
+    .auth-note { margin-top:16px; color:#aaa; font-size:12px; line-height:1.6; }
+    .drawer-backdrop { position:fixed; inset:0; z-index:5000; background:rgba(0,0,0,.65); display:none; }
+    .drawer { position:fixed; z-index:5001; top:0; right:0; height:100vh; width:min(340px,88vw); padding:24px; background:#101015; border-left:1px solid rgba(255,255,255,.12); transform:translateX(105%); transition:transform .25s; overflow:auto; }
+    .drawer.open { transform:translateX(0); }
+    .drawer-backdrop.open { display:block; }
+    .profile-row { display:flex; align-items:center; gap:12px; margin:12px 0 22px; }
+    .profile-row img { width:48px;height:48px;border-radius:50%;object-fit:cover;background:#333; }
+    .menu-link { width:100%; text-align:left; margin:5px 0; padding:13px 14px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(255,255,255,.04); color:#fff; }
+    .menu-link:hover { border-color:#ff2d55; }
+    .admin-panel { display:none; margin-top:20px; }
+    .section-page { display:none; position:fixed; inset:0; z-index:6000; overflow-y:auto; padding:0 0 34px; background:radial-gradient(ellipse at top right,rgba(255,45,85,.13),transparent 40%),linear-gradient(160deg,#09090e,#030305 72%); }
+    .section-page.open { display:block; }
+    .page-topbar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:14px; padding:16px max(18px,calc((100vw - 1050px)/2)); background:rgba(8,8,13,.9); border-bottom:1px solid rgba(255,255,255,.09); backdrop-filter:blur(18px); }
+    .back-btn { flex-shrink:0; border:1px solid rgba(255,255,255,.16); border-radius:12px; padding:10px 14px; background:rgba(255,255,255,.07); color:#fff; font-weight:800; }
+    .page-heading { font-size:18px; font-weight:900; }
+    .page-subtitle { color:#aaa; font-size:11px; margin-top:3px; }
+    .page-content { width:min(1050px,calc(100% - 30px)); margin:24px auto; }
+    .premium-card { margin:14px 0; padding:20px; border:1px solid rgba(255,255,255,.1); border-radius:20px; background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.025)); box-shadow:0 16px 40px rgba(0,0,0,.22); overflow-wrap:anywhere; }
+    .premium-card h3 { margin-bottom:12px; font-size:15px; }
+    .metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin:14px 0; }
+    .metric { padding:17px; border-radius:15px; border:1px solid rgba(255,255,255,.09); background:rgba(0,0,0,.28); }
+    .metric strong { display:block; font-size:25px; color:#ff5471; margin-bottom:5px; }
+    .metric span { color:#aaa; font-size:11px; }
+    .data-row { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:12px 0; border-bottom:1px solid rgba(255,255,255,.07); font-size:13px; }
+    .data-row:last-child { border-bottom:0; }
+    .data-row span { color:#aaa; }
+    .data-row b { text-align:right; overflow-wrap:anywhere; }
+    .account-card { padding:16px; margin:10px 0; border:1px solid rgba(255,255,255,.09); border-radius:16px; background:rgba(0,0,0,.22); }
+    .account-card h4 { font-size:14px; overflow-wrap:anywhere; margin-bottom:8px; }
+    .account-card p { color:#aaa; font-size:12px; line-height:1.7; }
+    .account-card .menu-link { margin-top:12px; }
+    .empty-state { padding:18px; text-align:center; color:#aaa; border:1px dashed rgba(255,255,255,.15); border-radius:14px; }
+    .online-badge { display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font-size: 11px; font-weight: 700; color: #ddd; backdrop-filter: blur(5px);}
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+    .dot.online { background: #00ff88; box-shadow: 0 0 12px #00ff88; animation: blink 1.5s infinite; }
+    
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+    .hero { padding: 50px 0 30px; }
+    .hero-card {
+      position: relative; overflow: hidden; padding: 40px; border-radius: 24px;
+      background: rgba(20, 20, 25, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.1); 
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      backdrop-filter: blur(12px);
+    }
+    
+    .hero h1 { font-size: clamp(28px, 5vw, 50px); font-weight: 900; letter-spacing: -1px; }
+    .hero h1 span { color: #ff2d55; text-shadow: 0 0 15px rgba(255, 45, 85, 0.5); }
+    .hero p { margin-top: 15px; color: #b0b0c0; font-size: 14px; max-width: 600px; line-height: 1.6; }
+    
+    main { padding-bottom: 50px; }
+    .section { margin-top: 30px; }
+    .section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; }
+    .section-title h2 { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; text-shadow: 0 0 10px rgba(255,255,255,0.2);}
+    .section-title span { color: #888; font-size: 12px; }
+    
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    
+    /* Transparent Cards */
+    .card { background: rgba(15, 15, 20, 0.45); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); transition: 0.3s; backdrop-filter: blur(12px);}
+    .card:hover { transform: translateY(-5px); border-color: rgba(255,45,85,0.5); box-shadow: 0 15px 40px rgba(255,45,85,0.2);}
+    .card h3 { font-size: 16px; margin-bottom: 10px; color: #fff; text-shadow: 0 0 5px rgba(255,255,255,0.3);}
+    .card-description { color: #aaa; font-size: 12px; line-height: 1.6; margin-bottom: 20px; }
+    
+    .input-group { margin-bottom: 15px; }
+    .input-group label { display: block; color: #aaa; font-size: 11px; margin-bottom: 8px; font-weight: 600; letter-spacing: 0.5px;}
+    input { width: 100%; border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.6); color: #fff; border-radius: 12px; padding: 14px; outline: none; transition: 0.3s; font-size: 14px;}
+    input:focus { border-color: #ff2d55; box-shadow: 0 0 15px rgba(255,45,85,0.4); background: rgba(0,0,0,0.8);}
+    
+    .button-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn { border: 0; border-radius: 12px; padding: 14px 20px; color: white; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); transition: 0.3s; font-size: 12px; font-weight: 800; letter-spacing: 0.5px; backdrop-filter: blur(5px);}
+    .btn:hover { background: rgba(255,255,255,0.15); transform: scale(1.02); }
+    .btn.primary { background: linear-gradient(135deg, #ff2d55, #a30022); border: none; box-shadow: 0 5px 20px rgba(255,45,85,0.5); }
+    .btn.primary:hover { box-shadow: 0 8px 25px rgba(255,45,85,0.8); }
+    .btn.success { background: rgba(0,255,136,0.15); border-color: rgba(0,255,136,0.4); color: #00ff88; }
+    .btn.danger { background: rgba(255,45,85,0.15); border-color: rgba(255,45,85,0.4); color: #ff2d55; }
+    .btn.warning { background: rgba(255,180,0,0.15); border-color: rgba(255,180,0,0.4); color: #ffb400; }
+    
+    .pairing-box { margin-top: 20px; min-height: 90px; padding: 20px; border-radius: 16px; background: rgba(0,0,0,0.5); border: 1px dashed rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; flex-direction: column;}
+    .pairing-code { font-size: 32px; letter-spacing: 8px; font-weight: 900; color: #ff2d55; text-shadow: 0 0 25px rgba(255,45,85,0.7); }
+    .empty { color: #888; font-size: 12px; text-align: center; }
+    
+    .qr-box { display: none; margin-top: 20px; text-align: center; }
+    .qr-box img { width: min(240px, 100%); background: white; padding: 15px; border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.6);}
+    
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; }
+    .stat { padding: 20px; border-radius: 20px; background: rgba(15, 15, 20, 0.45); border: 1px solid rgba(255,255,255,0.08); text-align: center; transition: 0.3s; backdrop-filter: blur(12px);}
+    .stat:hover { background: rgba(255,255,255,0.08); transform: translateY(-5px); border-color: rgba(255,255,255,0.3);}
+    .stat-label { font-size: 11px; color: #aaa; text-transform: uppercase; letter-spacing: 1px; }
+    .stat-value { font-size: 28px; font-weight: 900; margin-top: 10px; color: #fff; text-shadow: 0 0 15px rgba(255,255,255,0.4);}
+    
+    .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .detail { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 15px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); }
+    .detail span:first-child { color: #aaa; font-size: 12px; }
+    .detail span:last-child { color: #fff; font-size: 12px; font-weight: 800; text-align: right; }
+    
+    .settings-list { display: grid; gap: 10px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 15px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08);}
+    .setting-name { font-size: 12px; color: #aaa; }
+    .setting-value { font-size: 12px; font-weight: 800; color: #00ff88; text-shadow: 0 0 10px rgba(0,255,136,0.3);}
+    
+    footer { text-align: center; padding: 30px 15px 50px; color: #777; font-size: 12px; position: relative; z-index: 1;}
+    footer strong { color: #ff2d55; }
+    
+    #toast { position: fixed; left: 50%; bottom: 30px; z-index: 5000; transform: translate(-50%, 20px); min-width: 250px; padding: 15px 20px; border-radius: 12px; background: rgba(10,10,15,0.95); border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 15px 40px rgba(0,0,0,0.6); color: #fff; font-size: 13px; font-weight: 600; text-align: center; opacity: 0; pointer-events: none; transition: 0.3s; backdrop-filter: blur(10px);}
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #toast.success { border-bottom: 3px solid #00ff88; }
+    #toast.error { border-bottom: 3px solid #ff2d55; }
+    
+    .iti { width: 100%; display: block; }
+    .iti input { width: 100%; }
+    .iti__country-container { z-index: 20; }
+    .iti__dropdown-content { background: #111118; color: #fff; border: 1px solid rgba(255,255,255,.15); }
+    .iti__country.iti__highlight { background: #262633; }
+    .iti__search-input { color: #fff; background: #08080d; }
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 8px; vertical-align: middle;}
+    @keyframes spin { to { transform: rotate(360deg); } }
+    
+    @media (max-width: 900px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 700px) { .grid, .details { grid-template-columns: 1fr; } .brand-sub { display: none; } }
+  </style>
+</head>
+<body>
+<div id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <img src="https://files.catbox.moe/9jots9.jpg" alt="DIMUWA BOT">
+    <h1 style="font-size:25px;margin-bottom:8px">DIMUWA MINI BOT</h1>
+    <p style="color:#aaa;font-size:13px;line-height:1.6">Log in or create an account to manage your bots.</p>
+    <input id="authName" class="auth-input" type="text" autocomplete="name" placeholder="Your name (for new accounts)" />
+    <input id="authEmail" class="auth-input" type="email" autocomplete="username" placeholder="Email address" />
+    <input id="authPassword" class="auth-input" type="password" autocomplete="current-password" placeholder="Password (minimum 8 characters)" />
+    <div class="auth-actions"><button class="google-btn" onclick="passwordLogin()">LOGIN</button><button class="google-btn" onclick="passwordRegister()">CREATE ACCOUNT</button></div>
+    <p id="authError" class="auth-note">Use your account email and password. The admin account is reserved for the site owner.</p>
+  </div>
+</div>
+<div id="drawerBackdrop" class="drawer-backdrop" onclick="toggleMenu(false)"></div>
+<aside id="menuDrawer" class="drawer" aria-label="Account menu">
+  <div style="display:flex;align-items:center;justify-content:space-between"><h2 style="font-size:18px">Account Menu</h2><button class="menu-btn" onclick="toggleMenu(false)">×</button></div>
+  <div class="profile-row"><img id="profilePhoto" src="https://files.catbox.moe/9jots9.jpg" alt="Profile"><div><div id="profileName" style="font-weight:800">Account</div><div id="profileEmail" style="font-size:12px;color:#aaa;overflow-wrap:anywhere">Loading...</div></div></div>
+  <button class="menu-link" onclick="showMenuSection('profile')">👤 Profile & Login Details <span style="float:right;color:#ff5471">›</span></button>
+  <button class="menu-link" onclick="showMenuSection('deploy')">🤖 Bot Deploy Details <span style="float:right;color:#ff5471">›</span></button>
+  <button class="menu-link" id="adminMenuLink" style="display:none" onclick="showMenuSection('admin')">🛡️ Admin Panel <span style="float:right;color:#ff5471">›</span></button>
+  <button class="menu-link" style="margin-top:24px;color:#ff6478" onclick="accountLogout()">↪ Logout Account</button>
+</aside>
+<section id="profilePage" class="section-page" aria-label="Profile page"><div class="page-topbar"><button class="back-btn" onclick="closeMenuPage()">← Back</button><div><div class="page-heading">👤 Profile & Login Details</div><div class="page-subtitle">Your DIMUWA account information</div></div></div><div class="page-content"><div class="premium-card"><h3>Account Profile</h3><div id="profileDetails"></div></div></div></section>
+<section id="deployPage" class="section-page" aria-label="Bot deploy details page"><div class="page-topbar"><button class="back-btn" onclick="closeMenuPage()">← Back</button><div><div class="page-heading">🤖 Bot Deploy Details</div><div class="page-subtitle">Your bots, usage, and connection status</div></div></div><div class="page-content"><div id="deployDetails"></div><button class="btn primary" style="margin-top:10px" onclick="loadAccountDetails()">↻ Refresh Details</button></div></section>
+<section id="adminPage" class="section-page" aria-label="Admin page"><div class="page-topbar"><button class="back-btn" onclick="closeMenuPage()">← Back</button><div><div class="page-heading">🛡️ Admin Control Center</div><div class="page-subtitle">Accounts, bots, status, and account controls</div></div></div><div class="page-content"><div id="adminOverview"></div><div class="premium-card"><h3>Account Controls</h3><p class="auth-note" style="margin:0 0 12px">Block or unblock registered accounts below.</p><div id="adminAccountActions"></div></div><button class="btn primary" style="margin-top:10px" onclick="loadAdminOverview()">↻ Refresh Admin Data</button></div></section>
+
+<!-- Live Animated Background Canvas -->
+<canvas id="bg-canvas"></canvas>
+
+<header>
+  <div class="container nav">
+    <div class="brand">
+      <img src="https://files.catbox.moe/9jots9.jpg" alt="DIMUWA">
+      <div>
+        <div class="brand-title">DIMUWA MINI BOT V6</div>
+        <div class="brand-sub">Premium Live Dashboard</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="online-badge"><span id="statusDot" class="dot"></span><span id="statusText">Checking...</span></div>
+      <button class="menu-btn" aria-label="Open menu" onclick="toggleMenu(true)">☰</button>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="container">
+    <div class="hero-card">
+      <h1><span>DIMUWA</span> MINI BOT</h1>
+      <p>Manage your WhatsApp bot pairing, statistics, commands, and system controls smoothly from this live interactive dashboard.</p>
+    </div>
+  </div>
+</section>
+
+<main class="container">
+<section class="section">
+  <div class="section-title"><h2>🔐 Bot Connection</h2><span>Pair your WhatsApp account</span></div>
+  <div class="grid">
+    <div class="card">
+      <h3>📱 Pairing Code</h3>
+      <p class="card-description">Enter bot username and WhatsApp number to link via code.</p>
+      <div class="input-group">
+        <label>BOT USERNAME</label>
+        <input id="username" type="text" placeholder="e.g. MyBot" autocomplete="off">
+      </div>
+      <div class="input-group">
+        <label>COUNTRY / COUNTRY CODE</label>
+        <input id="countryPicker" type="tel" aria-label="Search and select country" autocomplete="off">
+        <small style="display:block;color:#aaa;margin-top:7px">Search a country, then select its flag and calling code.</small>
+      </div>
+      <div class="input-group">
+        <label>WHATSAPP NUMBER (WITHOUT COUNTRY CODE)</label>
+        <input id="phone" type="tel" inputmode="numeric" placeholder="e.g. 712345678" autocomplete="tel-national">
+      </div>
+      <div class="button-row">
+        <button class="btn primary" id="pairBtn" onclick="getPairingCode()">🔐 GET PAIRING CODE</button>
+        <button class="btn" onclick="copyPairingCode()">📋 COPY CODE</button>
+      </div>
+      <div class="pairing-box">
+        <div id="pairingResult" class="empty">Pairing code will appear here.</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>📷 QR Connection</h3>
+      <p class="card-description">Generate a QR code and scan it using WhatsApp Linked Devices.</p>
+      <div class="button-row">
+        <button class="btn primary" id="qrBtn" onclick="getQR()">📷 GET QR CODE</button>
+        <button class="btn" onclick="hideQR()">✕ HIDE QR</button>
+      </div>
+      <div id="qrBox" class="qr-box">
+        <img id="qrImage" src="" alt="WhatsApp QR">
+        <p id="qrStatus" class="empty">Waiting for QR...</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-title"><h2>🤖 Bot Details</h2><button class="btn" onclick="loadDetails()">🔄 Refresh</button></div>
+  <div class="card">
+    <div class="details">
+      <div class="detail"><span>Bot Status</span><span id="detailStatus">-</span></div>
+      <div class="detail"><span>Username</span><span id="detailUsername">-</span></div>
+      <div class="detail"><span>Phone</span><span id="detailPhone">-</span></div>
+      <div class="detail"><span>Bot Name</span><span id="detailName">-</span></div>
+      <div class="detail"><span>WhatsApp ID</span><span id="detailJid">-</span></div>
+      <div class="detail"><span>Connected Since</span><span id="detailSince">-</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-title"><h2>📊 Bot Statistics</h2><button class="btn" onclick="loadStats()">🔄 Refresh</button></div>
+  <div class="stats-grid">
+    <div class="stat"><div class="stat-label">Messages</div><div class="stat-value" id="statMessages">0</div></div>
+    <div class="stat"><div class="stat-label">Commands</div><div class="stat-value" id="statCommands">0</div></div>
+    <div class="stat"><div class="stat-label">Downloads</div><div class="stat-value" id="statDownloads">0</div></div>
+    <div class="stat"><div class="stat-label">Uptime</div><div class="stat-value" id="statUptime" style="font-size: 18px;">-</div></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-title"><h2>⚙️ System Controls</h2></div>
+  <div class="card">
+    <div class="button-row">
+      <button class="btn success" onclick="loadAll()">🔄 REFRESH BOT</button>
+      <button class="btn danger" onclick="logoutBot()">🚪 LOGOUT</button>
+      <button class="btn warning" onclick="unlinkBot()">🔗 UNLINK</button>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-title"><h2>⚙️ Current Settings</h2><button class="btn" onclick="loadSettings()">🔄 Refresh</button></div>
+  <div class="card">
+    <div class="settings-list">
+      <div class="setting-row"><span class="setting-name">Always Online</span><span class="setting-value" id="setAlwaysOnline">-</span></div>
+      <div class="setting-row"><span class="setting-name">Auto Read</span><span class="setting-value" id="setAutoRead">-</span></div>
+      <div class="setting-row"><span class="setting-name">Status Read</span><span class="setting-value" id="setStatusRead">-</span></div>
+      <div class="setting-row"><span class="setting-name">Status React</span><span class="setting-value" id="setStatusReact">-</span></div>
+      <div class="setting-row"><span class="setting-name">Bot Mode</span><span class="setting-value" id="setBotMode">-</span></div>
+      <div class="setting-row"><span class="setting-name">Anti-Delete</span><span class="setting-value" id="setAntiDelete">-</span></div>
+      <div class="setting-row"><span class="setting-name">Auto-Save View Once</span><span class="setting-value" id="setAutoSaveViewOnce">-</span></div>
+      <div class="setting-row"><span class="setting-name">Bot Power</span><span class="setting-value" id="setBotPower">-</span></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>© 2026 <strong>DIMUWA BOT V6</strong>. Created by DIMUTH SATHSARA</footer>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/js/intlTelInput.min.js"></script>
+
+<!-- Background Animation Script -->
+<script>
+  const canvas = document.getElementById('bg-canvas');
+  const ctx = canvas.getContext('2d');
+  let width, height, particles;
+
+  function initCanvas() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    particles = [];
+    for (let i = 0; i < (window.innerWidth < 768 ? 40 : 80); i++) {
+      particles.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        vx: (Math.random() - 0.5) * 0.8,
+        vy: (Math.random() - 0.5) * 0.8,
+        size: Math.random() * 2 + 1
+      });
+    }
+  }
+
+  function drawCanvas() {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = 'rgba(255, 45, 85, 0.6)';
+    ctx.lineWidth = 0.5;
+
+    for (let i = 0; i < particles.length; i++) {
+      let p = particles[i];
+      p.x += p.vx; p.y += p.vy;
+      
+      if (p.x < 0 || p.x > width) p.vx *= -1;
+      if (p.y < 0 || p.y > height) p.vy *= -1;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let j = i + 1; j < particles.length; j++) {
+        let p2 = particles[j];
+        let dist = Math.sqrt((p.x - p2.x) ** 2 + (p.y - p2.y) ** 2);
+        if (dist < 120) {
+          ctx.strokeStyle = `rgba(255, 45, 85, ${1 - dist/120})`;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(drawCanvas);
+  }
+
+  window.addEventListener('resize', initCanvas);
+  initCanvas();
+  drawCanvas();
+</script>
+
+<!-- Bot Logic Script -->
+<script>
+  let currentUsername = "";
+  let lastPairingCode = "";
+  function $(id) { return document.getElementById(id); }
+  function toast(msg, type = "") {
+    const box = $("toast"); box.textContent = msg; box.className = "show " + type;
+    clearTimeout(window.__t); window.__t = setTimeout(() => box.className = "", 3000);
+  }
+  async function api(url, opts = {}) {
+    const res = await fetch(url, { credentials: "same-origin", ...opts, headers: { "Content-Type": "application/json", ...(opts.headers||{}) }});
+    const data = await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+  let phoneCountryPicker = null;
+  document.addEventListener("DOMContentLoaded", () => {
+    const countryInput = $("countryPicker");
+    if (countryInput && window.intlTelInput) {
+      phoneCountryPicker = window.intlTelInput(countryInput, {
+        initialCountry: "lk",
+        separateDialCode: true,
+        nationalMode: true,
+        allowDropdown: true,
+        countrySearch: true,
+        showFlags: true,
+        autoPlaceholder: "polite"
+      });
+    }
+  });
+  function getU() { const v = $("username").value.trim(); if(!v) {toast("Enter username", "error"); return null;} localStorage.setItem("d_u", v); return v; }
+  function getP() {
+    const localNumber = $("phone").value.trim().replace(/\D/g,"");
+    if(!localNumber) {toast("Enter phone number", "error"); return null;}
+    if(!phoneCountryPicker) {toast("Country selector is still loading. Refresh and try again.", "error"); return null;}
+    const country = phoneCountryPicker.getSelectedCountryData();
+    if(!country || !country.dialCode) {toast("Select a country first", "error"); return null;}
+    if(localNumber.length < 4 || localNumber.length > 14) {toast("Check the phone number length", "error"); return null;}
+    const nationalNumber = localNumber.replace(/^0+/, "");
+    if(!nationalNumber) {toast("Enter a valid phone number", "error"); return null;}
+    return country.dialCode + nationalNumber;
+  }
+  
+  async function getPairingCode() {
+    const u = getU(); const p = getP(); if(!u || !p) return;
+    const btn = $("pairBtn"); btn.disabled = true; btn.innerHTML = `<div class="spinner"></div> REQUESTING...`;
+    $("pairingResult").innerHTML = `<div class="empty">Requesting code...</div>`;
+    try {
+      const d = await api(`/get-pairing-code?username=${encodeURIComponent(u)}&phone=${encodeURIComponent(p)}`);
+      const code = d.code; lastPairingCode = code;
+      if(!code) throw new Error(d.message || "Code not generated");
+      $("pairingResult").innerHTML = `<div class="pairing-code">${code}</div><div class="empty">Enter this in WhatsApp Linked Devices</div>`;
+      toast("Pairing code ready", "success");
+      loadAll();
+    } catch(e) {
+      $("pairingResult").innerHTML = `<div class="empty" style="color:#ff2d55">${e.message}</div>`;
+      toast(e.message, "error");
+    } finally { btn.disabled = false; btn.textContent = "🔐 GET PAIRING CODE"; }
+  }
+
+  async function copyPairingCode() {
+    if(!lastPairingCode) return toast("No code available", "error");
+    try { await navigator.clipboard.writeText(lastPairingCode); toast("Copied!", "success"); } catch { toast("Failed to copy", "error"); }
+  }
+
+  async function getQR() {
+    const u = getU(); if(!u) return;
+    const btn = $("qrBtn"); btn.disabled = true; btn.innerHTML = `<div class="spinner"></div> LOADING...`;
+    $("qrBox").style.display = "block"; $("qrStatus").textContent = "Requesting...";
+    try {
+      const d = await api(`/qr?username=${encodeURIComponent(u)}`);
+      if(d.connected) { toast("Already connected", "success"); loadAll(); return; }
+      if (!d.qr || typeof d.qr !== "string") throw new Error("Server did not return a QR image. Check the server logs.");
+      $("qrImage").onerror = () => { $("qrStatus").textContent = "QR image could not be displayed. Try again."; };
+      $("qrImage").src = d.qr.startsWith("data:") ? d.qr : `data:image/png;base64,${d.qr}`;
+      $("qrStatus").textContent = "Scan using WhatsApp"; toast("QR ready", "success");
+    } catch(e) { $("qrStatus").textContent = e.message; toast(e.message, "error"); } 
+    finally { btn.disabled = false; btn.textContent = "📷 GET QR CODE"; }
+  }
+  function hideQR() { $("qrBox").style.display = "none"; }
+
+  async function loadDetails() {
+    const u = $("username").value.trim() || localStorage.getItem("d_u"); if(!u) return;
+    try {
+      const d = await api(`/details?username=${u}`); const b = d.bot || d;
+      $("detailStatus").textContent = (b.connected === true || String(b.status).toLowerCase() === "connected") ? "CONNECTED" : "OFFLINE";
+      $("detailUsername").textContent = b.username || u;
+      $("detailPhone").textContent = b.phone || "-";
+      $("detailName").textContent = b.pushName || "-";
+      $("detailJid").textContent = b.jid || "-";
+      $("detailSince").textContent = b.connectedAt ? new Date(b.connectedAt).toLocaleString() : "-";
+      updateUI(b.connected === true || String(b.status).toLowerCase() === "connected");
+    } catch(e) { updateUI(false); }
+  }
+
+  async function loadStats() {
+    const u = $("username").value.trim() || localStorage.getItem("d_u"); if(!u) return;
+    try {
+      const d = await api(`/stats?username=${u}`); const s = d.stats || d;
+      $("statMessages").textContent = s.messages || 0;
+      $("statCommands").textContent = s.commands || 0;
+      $("statDownloads").textContent = s.downloads || 0;
+      const secs = Number(s.uptime || 0);
+      $("statUptime").textContent = secs > 0 ? `${Math.floor(secs/86400)}d ${Math.floor((secs%86400)/3600)}h ${Math.floor((secs%3600)/60)}m` : "-";
+    } catch(e) {}
+  }
+
+  async function loadSettings() {
+    const u = $("username").value.trim() || localStorage.getItem("d_u"); if(!u) return;
+    try {
+      const d = await api(`/settings?username=${u}`); const s = d.settings || d;
+      ["AlwaysOnline", "AutoRead", "StatusRead", "BotMode", "AntiDelete", "AutoSaveViewOnce", "BotPower"].forEach(k => {
+        if($( `set${k}` )) $( `set${k}` ).textContent = s[k.charAt(0).toLowerCase() + k.slice(1)] || "-";
+      });
+      if ($("setStatusReact")) {
+        if (s.statusReact === "CUSTOM") {
+          $("setStatusReact").textContent = `TXT (${s.customStatusReact || "💚"})`;
+        } else if (s.statusReact === "GREEN") {
+          $("setStatusReact").textContent = "GREEN 💚";
+        } else if (s.statusReact === "RANDOM") {
+          $("setStatusReact").textContent = "RANDOM 🎲";
+        } else {
+          $("setStatusReact").textContent = s.statusReact || "OFF";
+        }
+      }
+    } catch(e) {}
+  }
+
+  async function logoutBot() {
+    const u = getU(); if(!u || !confirm("Logout bot?")) return;
+    try { await api(`/logout?username=${u}`, {method:"POST"}); toast("Logged out", "success"); updateUI(false); loadAll(); } catch(e) { toast(e.message, "error"); }
+  }
+  async function unlinkBot() {
+    const u = getU(); if(!u || !confirm("Unlink session?")) return;
+    try { await api(`/unlink?username=${u}`, {method:"POST"}); toast("Unlinked", "success"); updateUI(false); loadAll(); } catch(e) { toast(e.message, "error"); }
+  }
+
+  function updateUI(on) {
+    $("statusDot").className = "dot " + (on ? "online" : "");
+    $("statusText").textContent = on ? "BOT ONLINE" : "BOT OFFLINE";
+  }
+
+  async function loadAll() {
+    const u = $("username").value.trim(); if(!u) return; localStorage.setItem("d_u", u);
+    await Promise.allSettled([loadDetails(), loadStats(), loadSettings()]);
+  }
+
+  setInterval(() => { if($("username").value.trim()) loadAll(); }, 30000);
+  document.addEventListener("DOMContentLoaded", () => {
+    const s = localStorage.getItem("d_u"); if(s) { $("username").value = s; loadAll(); }
+  });
+
+  let signedInUser = null;
+  function toggleMenu(open) { $("menuDrawer").classList.toggle("open", !!open); $("drawerBackdrop").classList.toggle("open", !!open); }
+  function closeMenuPage() { document.querySelectorAll(".section-page").forEach(p => p.classList.remove("open")); }
+  function showMenuSection(which) {
+    toggleMenu(false);
+    closeMenuPage();
+    const page=$(which+"Page"); if(page) page.classList.add("open");
+    if(which==="deploy") loadAccountDetails();
+    if(which==="admin") loadAdminOverview();
+    if(which==="profile" && signedInUser) {
+      const details=$("profileDetails");
+      const rows=[['Name',signedInUser.name||'-'],['Account email',signedInUser.email],['Account created',signedInUser.createdAt?new Date(signedInUser.createdAt).toLocaleString():'-'],['Last login',signedInUser.lastLoginAt?new Date(signedInUser.lastLoginAt).toLocaleString():'-']];
+      details.innerHTML=rows.map(([k,v])=>`<div class="data-row"><span>${escapeHTML(k)}</span><b>${escapeHTML(v)}</b></div>`).join('');
+    }
+  }
+  function escapeHTML(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  async function checkAccountLogin() {
+    try {
+      const d = await api("/auth/status");
+      if (!d.configured) { $("authError").textContent = "Login is not configured yet. The site owner must add SESSION_SECRET and ADMIN_PASSWORD in the hosting environment variables."; $("authScreen").style.display="flex"; return; }
+      if (!d.user) { $("authScreen").style.display="flex";  return; }
+      signedInUser=d.user; $("authScreen").style.display="none";
+      $("profileName").textContent=d.user.name || "Account"; $("profileEmail").textContent=d.user.email;
+      if(d.user.photo) $("profilePhoto").src=d.user.photo;
+      if(d.user.isAdmin) $("adminMenuLink").style.display="block";
+      if(d.user.isAdmin) loadAdminOverview();
+    } catch(e) { $("authScreen").style.display="flex"; $("authError").textContent=e.message; }
+  }
+  async function passwordLogin() {
+    const email=$("authEmail").value.trim(); const password=$("authPassword").value;
+    try { const d=await api("/auth/login",{method:"POST",body:JSON.stringify({email,password})}); signedInUser=d.user; await checkAccountLogin(); toast("Login successful","success"); }
+    catch(e) { $("authError").textContent=e.message || "Login failed. Check your email and password, then try again."; }
+  }
+  async function passwordRegister() {
+    const email=$("authEmail").value.trim(); const password=$("authPassword").value; const name=$("authName").value.trim();
+    try { const d=await api("/auth/register",{method:"POST",body:JSON.stringify({email,password,name})}); signedInUser=d.user; await checkAccountLogin(); toast("Account created","success"); }
+    catch(e) { $("authError").textContent=e.message; }
+  }
+  async function accountLogout() { try { await api("/auth/logout", {method:"POST"}); location.href="/"; } catch(e) { toast(e.message,"error"); } }
+  async function loadAccountDetails() {
+    const box=$("deployDetails"); box.innerHTML='<div class="premium-card">Loading your bot details...</div>';
+    try {
+      const d=await api("/api/account");
+      const online=d.bots.filter(b=>b.online).length, offline=d.bots.length-online;
+      const metrics=`<div class="metric-grid"><div class="metric"><strong>${d.bots.length}</strong><span>Total bots</span></div><div class="metric"><strong>${online}</strong><span>Online</span></div><div class="metric"><strong>${offline}</strong><span>Offline</span></div><div class="metric"><strong>${escapeHTML(d.monthlyCreated)}/${escapeHTML(d.monthlyLimit)}</strong><span>Monthly bot usage</span></div></div>`;
+      const cards=d.bots.length?d.bots.map(b=>`<div class="account-card"><h4>🤖 ${escapeHTML(b.username)}</h4><p>Status: <b style="color:${b.online?'#00e894':'#ff6478'}">${b.online?'ONLINE':'OFFLINE'}</b><br>Validity: ${b.expired?'EXPIRED':`${Math.max(0,Math.ceil((b.expiresAt-Date.now())/86400000))} days left`}<br>Expires: ${b.expiresAt?escapeHTML(new Date(b.expiresAt).toLocaleString()):'-'}</p></div>`).join(''):'<div class="empty-state">No bots are registered to this account yet. Enter a username on the dashboard and request a Pairing Code or QR to add one.</div>';
+      box.innerHTML=`<div class="premium-card"><h3>Account Overview</h3><div class="data-row"><span>Account</span><b>${escapeHTML(d.user.email)}</b></div></div>${metrics}<div class="premium-card"><h3>Your Registered Bots</h3>${cards}</div>`;
+    } catch(e) { box.innerHTML=`<div class="premium-card"><h3>Could not load details</h3><p>${escapeHTML(e.message)}</p><button class="btn" onclick="loadAccountDetails()">Try again</button></div>`; }
+  }
+  async function loadAdminOverview() {
+    if(!signedInUser || !signedInUser.isAdmin) return;
+    const box=$("adminOverview"); box.innerHTML='<div class="premium-card">Loading admin overview...</div>';
+    try {
+      const d=await api("/api/admin/overview");
+      const metrics=`<div class="metric-grid"><div class="metric"><strong>${d.accounts.length}</strong><span>Registered accounts</span></div><div class="metric"><strong>${d.totalBots}</strong><span>Total bots</span></div><div class="metric"><strong>${d.onlineBots}</strong><span>Online bots</span></div><div class="metric"><strong>${d.offlineBots}</strong><span>Offline bots</span></div></div>`;
+      const accounts=d.accounts.length?d.accounts.map(a=>`<div class="account-card"><h4>👤 ${escapeHTML(a.name||a.email)}</h4><p>${escapeHTML(a.email)}<br>Bot count: ${a.bots} · Online: ${a.online} · Offline: ${a.offline}<br>Account: <b style="color:${a.blocked?'#ff6478':'#00e894'}">${a.blocked?'BLOCKED':'ACTIVE'}</b></p>${a.email.toLowerCase()!=="dimuthsathsara13@gmail.com"?`<button class="btn ${a.blocked?'success':'danger'}" onclick="adminSetBlocked('${escapeHTML(a.email)}',${!a.blocked})">${a.blocked?'✓ UNBLOCK ACCOUNT':'⛔ BLOCK ACCOUNT'}</button>`:''}</div>`).join(''):'<div class="empty-state">No registered accounts yet.</div>';
+      const bots=d.bots.length?d.bots.map(b=>`<div class="account-card"><h4>🤖 ${escapeHTML(b.username)} <span style="color:${b.online?'#00e894':'#ff6478'}">· ${b.online?'ONLINE':'OFFLINE'}</span></h4><p>Owner: ${escapeHTML(b.email)}<br>Created: ${b.createdAt?escapeHTML(new Date(b.createdAt).toLocaleString()):'-'}<br>Expires: ${b.expiresAt?escapeHTML(new Date(b.expiresAt).toLocaleString()):'-'}${b.expired?' · EXPIRED':''}</p></div>`).join(''):'<div class="empty-state">No bots registered yet.</div>';
+      box.innerHTML=`${metrics}<div class="premium-card"><h3>Registered Accounts</h3>${accounts}</div><div class="premium-card"><h3>All Bot Sessions</h3>${bots}</div>`;
+      const actions=$("adminAccountActions"); actions.replaceChildren();
+      const manageable=d.accounts.filter(a=>a.email.toLowerCase()!=="dimuthsathsara13@gmail.com");
+      if(!manageable.length){actions.innerHTML='<div class="empty-state">No accounts available for block/unblock controls.</div>';}
+      manageable.forEach(a=>{const wrap=document.createElement('div');wrap.className='account-card';const title=document.createElement('h4');title.textContent=a.email;const p=document.createElement('p');p.textContent=`${a.name||a.email} · ${a.blocked?'BLOCKED':'ACTIVE'}`;const b=document.createElement('button');b.className='btn '+(a.blocked?'success':'danger');b.textContent=a.blocked?'✓ UNBLOCK ACCOUNT':'⛔ BLOCK ACCOUNT';b.onclick=()=>adminSetBlocked(a.email,!a.blocked);wrap.append(title,p,b);actions.appendChild(wrap);});
+    } catch(e) { box.innerHTML=`<div class="premium-card"><h3>Admin data could not load</h3><p>${escapeHTML(e.message)}</p><button class="btn" onclick="loadAdminOverview()">Try again</button></div>`; }
+  }
+  async function adminSetBlocked(email, block) {
+    try { await api(`/api/admin/accounts/${encodeURIComponent(email)}/${block?"block":"unblock"}`,{method:"POST"}); toast("Account updated","success"); loadAdminOverview(); }
+    catch(e) { toast(e.message,"error"); }
+  }
+  document.addEventListener("DOMContentLoaded", checkAccountLogin);
+</script>
+</body>
+</html>
