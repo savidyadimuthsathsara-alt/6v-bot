@@ -611,9 +611,9 @@ app.get("/details", requireAuth, requireBotOwner, async (req, res) => {
   try {
     const username = req.botUsername;
     const sock = bots.get(username);
-    if (!sock) return res.json({ ok: true, bot: { connected: false, username, mode: browserMode(), identity: readIdentity(username).pairedIdentity || readIdentity(username).fallback || "android (auto, not paired yet)" } });
+    if (!sock) { const mk=readIdentity(username); const app=waAppFor(username); return res.json({ ok: true, bot: { connected: false, username, mode: browserMode(), app: app||"not selected", identity: mk.pairedIdentity || mk.fallback || (app==="business"?"web (business, not paired yet)":"android (auto, not paired yet)") } }); }
     const isConn = isConnected(sock);
-    res.json({ ok: true, bot: { connected: isConn, status: isConn ? "connected" : "offline", username, phone: jidNumber(getOwnerJid(sock)), pushName: sock.user?.name, jid: sock.user?.id, connectedAt: getStats(username).connectedAt, mode: sock.__mode || browserMode(), identity: sock.__identity || readIdentity(username).pairedIdentity || "-" } });
+    res.json({ ok: true, bot: { connected: isConn, status: isConn ? "connected" : "offline", username, phone: jidNumber(getOwnerJid(sock)), pushName: sock.user?.name, jid: sock.user?.id, connectedAt: getStats(username).connectedAt, mode: sock.__mode || browserMode(), app: sock.__app || waAppFor(username) || "not selected", identity: sock.__identity || readIdentity(username).pairedIdentity || "-" } });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -640,14 +640,229 @@ app.post("/unlink", requireAuth, requireBotOwner, async (req, res) => {
   try {
     await stopBot(req.botUsername);
     try { fs.rmSync(sessionPath(req.botUsername), { recursive: true, force: true }); } catch {}
+    // Keep per-bot app choice (normal/business) across unlink + re-pair.
+    const keepApp=readIdentity(req.botUsername).app;
     try { fs.rmSync(identityFile(req.botUsername), { force: true }); } catch {}
+    if(["normal","business"].includes(keepApp)) writeIdentity(req.botUsername,{app:keepApp});
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/pair-web-fallback", requireAuth, requireBotOwner, async (req, res) => {
+  try {
+    const clean = cleanUsername(req.botUsername);
+    const sock = bots.get(clean);
+    if (sock?.authState?.creds?.registered || sock?.authState?.creds?.me?.id) {
+      return res.status(400).json({ error: "Bot already paired. Unlink first if you want to change identity." });
+    }
+    const id = readIdentity(clean); id.fallback = "web"; id.androidFails = 2; id.lastFailReason = "manual web fallback (phone rejected android companion)"; writeIdentity(clean, id);
+    logger.warn(`[PAIR] ${clean} manual web fallback requested from dashboard`);
+    if (sock) await fallbackToWeb(clean, sock); else setTimeout(() => startBot(clean).catch(() => {}), 500);
+    res.json({ ok: true, message: "Web identity එකට මාරු වුණා. තත්පර කීපයකින් අලුත් QR / pairing code එකක් ගන්න." });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Per-bot app type: normal (Android attempt, View Once) | business (web).
+app.post("/pair-app-type", requireAuth, async (req, res) => {
+  try {
+    // claimBotForUser = owner check (throws 403 if another account's bot),
+    // and claims a brand-new username so app choice works before first pair.
+    const clean = claimBotForUser(req.query.username, req);
+    const app = String(req.query.app || req.body?.app || "").toLowerCase();
+    if (!["normal","business"].includes(app)) return res.status(400).json({ error: "app must be normal or business" });
+    const sock = bots.get(clean);
+    if (isRegisteredSession(clean, sock)) {
+      return res.status(400).json({ error: "Bot already paired. Unlink first if you want to change app type." });
+    }
+    const id = readIdentity(clean);
+    id.app = app; id.androidFails = 0; delete id.fallback; delete id.lastFailReason;
+    writeIdentity(clean, id);
+    logger.info(`[PAIR] ${clean} app type set to ${app} from dashboard`);
+    // Restart with fresh unregistered session so new identity takes effect.
+    if (sock) {
+      sock.__manualStop = true; sock.__pendingPairingPhone = null;
+      if (sock.__pairTimer) { clearTimeout(sock.__pairTimer); sock.__pairTimer = null; }
+      try { sock.end?.(undefined); } catch {}
+      if (bots.get(clean) === sock) bots.delete(clean);
+    }
+    qrStore.delete(clean); pairingStore.delete(clean);
+    try { fs.rmSync(sessionPath(clean), { recursive: true, force: true }); } catch {}
+    setTimeout(() => startBot(clean).catch(() => {}), 800);
+    res.json({ ok: true, app, message: app === "business"
+      ? "WhatsApp Business තේරුවා — Web identity එකෙන් pair වෙනවා. තත්පර කීපයකින් අලුත් QR / pairing code එකක් ගන්න."
+      : "සාමාන්‍ය WhatsApp තේරුවා — Android identity එකෙන් pair වෙන්න උත්සාහ කරනවා (View Once). තත්පර කීපයකින් අලුත් QR / pairing code එකක් ගන්න." });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 // Serve ONLY index.html (NEVER expose __dirname / data / index.js)
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
+});
+
+// ==========================================
+// PUBLIC CLOUD PAIRING (2026-12-17, ASITHA-style /pair page)
+// Anyone can pair their number from /pair; the bot then runs here 24/7.
+// Security: random token per attempt, per-IP + per-number rate limits,
+// MAX_PUBLIC_BOTS cap, registered bots are NEVER reset from here, and
+// status only ever returns the token owner's own bot state.
+// ==========================================
+const MAX_PUBLIC_BOTS = Math.max(1, Number(process.env.MAX_PUBLIC_BOTS || 20) || 20);
+const PUBLIC_PAIR_TTL_MS = 10 * 60 * 1000; // token/code session lifetime
+const publicPairTokens = new Map(); // token -> {username,number,app,password,createdAt,expiresAt}
+const publicPairHits = new Map(); // ip:/num: key -> [timestamps]
+
+function publicPairRateOk(key, limit) {
+  const now = Date.now();
+  const hits = (publicPairHits.get(key) || []).filter((t) => now - t < 60 * 60 * 1000);
+  if (hits.length >= limit) { publicPairHits.set(key, hits); return false; }
+  hits.push(now);
+  publicPairHits.set(key, hits);
+  return true;
+}
+function publicBotCount() {
+  const now = Date.now();
+  return Object.values(botOwnersDB).filter(
+    (b) => String(b.email || "").endsWith("@dimuwa.local") && now < b.expiresAt
+  ).length;
+}
+
+app.get("/pair", (req, res) => {
+  res.sendFile(path.join(__dirname, "pair.html"));
+});
+
+app.post("/pair/start", async (req, res) => {
+  try {
+    let number = normalizePhone(req.body?.number);
+    if (number.startsWith("0")) number = "94" + number.slice(1);
+    const appType = String(req.body?.app || "").toLowerCase();
+    if (!/^\d{10,15}$/.test(number)) {
+      return res.status(400).json({ ok: false, error: "Country code එකත් එක්ක හරි number එකක් දාන්න (උදා: 9477xxxxxxx)." });
+    }
+    if (!["normal", "business"].includes(appType)) {
+      return res.status(400).json({ ok: false, error: "App එක තෝරන්න: සාමාන්‍ය WhatsApp හෝ WhatsApp Business." });
+    }
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+    if (!publicPairRateOk("ip:" + ip, 5) || !publicPairRateOk("num:" + number, 3)) {
+      return res.status(429).json({ ok: false, error: "උත්සාහ වැඩියි. පැයකින් ආයෙත් උත්සාහ කරන්න." });
+    }
+
+    const username = "u" + number;
+    const email = username + "@dimuwa.local";
+    const existingOwner = botOwnersDB[username];
+    // Hijack guard: a username owned by a real dashboard account is off-limits.
+    if (existingOwner && existingOwner.email !== email) {
+      return res.status(403).json({ ok: false, error: "මේ number එකට දැනටමත් bot එකක් තියෙනවා. Dashboard එකෙන් login වෙන්න." });
+    }
+    const existingSock = bots.get(username);
+    if (isRegisteredSession(username, existingSock)) {
+      return res.status(409).json({ ok: false, error: "මේ number එක දැනටමත් connected. WhatsApp එකේ .menu කියලා යවලා බලන්න." });
+    }
+    if (!existingOwner && publicBotCount() >= MAX_PUBLIC_BOTS) {
+      return res.status(503).json({ ok: false, error: "Cloud එක දැනට full. පස්සේ ආයෙත් උත්සාහ කරන්න." });
+    }
+
+    // One-time dashboard password, shown ONLY after successful pairing.
+    // Regenerated on every attempt so an abandoned attempt leaks nothing.
+    const password = crypto.randomBytes(9).toString("base64url");
+    const salt = crypto.randomBytes(16).toString("hex");
+    const oldAccount = accountDB[email] || {};
+    if (oldAccount.blocked) {
+      return res.status(403).json({ ok: false, error: "මේ account එක block කරලා තියෙනවා." });
+    }
+    accountDB[email] = {
+      ...oldAccount, email, name: "DIMUWA " + number, photo: "",
+      passwordSalt: salt, passwordHash: hashPassword(password, salt),
+      createdAt: oldAccount.createdAt || Date.now(), lastLoginAt: null, blocked: false
+    };
+    writeJson(ACCOUNTS_FILE, accountDB);
+    if (!existingOwner || Date.now() >= existingOwner.expiresAt) {
+      botOwnersDB[username] = { email, createdAt: Date.now(), expiresAt: Date.now() + 20 * 24 * 60 * 60 * 1000 };
+      writeJson(BOT_OWNERS_FILE, botOwnersDB);
+    }
+
+    // Per-bot app type (same as dashboard choice), fresh unregistered session.
+    const id = readIdentity(username);
+    id.app = appType; id.androidFails = 0; delete id.fallback; delete id.lastFailReason;
+    writeIdentity(username, id);
+    if (existingSock) {
+      existingSock.__manualStop = true; existingSock.__pendingPairingPhone = null;
+      if (existingSock.__pairTimer) { clearTimeout(existingSock.__pairTimer); existingSock.__pairTimer = null; }
+      try { existingSock.end?.(undefined); } catch {}
+      if (bots.get(username) === existingSock) bots.delete(username);
+    }
+    qrStore.delete(username); pairingStore.delete(username);
+    try { fs.rmSync(sessionPath(username), { recursive: true, force: true }); } catch {}
+
+    const token = crypto.randomBytes(32).toString("hex");
+    publicPairTokens.set(token, {
+      username, number, app: appType, password,
+      createdAt: Date.now(), expiresAt: Date.now() + PUBLIC_PAIR_TTL_MS
+    });
+    logger.info(`[PAIR] public cloud pair started for ${username} app=${appType}`);
+
+    const sock = await startBot(username);
+    if (isConnected(sock)) {
+      return res.status(409).json({ ok: false, error: "මේ number එක දැනටමත් connected." });
+    }
+    sock.__pairingCodeResult = null;
+    sock.__pairingError = null;
+    if (sock.__qrReady && !sock.authState?.creds?.registered) {
+      requestPairingNow(sock, number).catch(() => {});
+    } else {
+      sock.__pendingPairingPhone = number;
+    }
+    res.json({ ok: true, token });
+  } catch (e) {
+    logger.warn("[PAIR] public start failed: " + e.message);
+    res.status(500).json({ ok: false, error: "Pairing පටන් ගන්න බැරි වුණා. ආයෙත් උත්සාහ කරන්න." });
+  }
+});
+
+app.get("/pair/status", async (req, res) => {
+  try {
+    const token = String(req.query.token || "");
+    const entry = /^[a-f0-9]{64}$/.test(token) ? publicPairTokens.get(token) : null;
+    if (!entry) return res.status(404).json({ ok: false, error: "Session එක හම්බවුණේ නැහැ. ආයෙත් code එකක් ගන්න." });
+    const sock = bots.get(entry.username);
+    // Connected check first: even if the token just expired, the user who
+    // paired successfully must still get their one-time dashboard password.
+    if (Date.now() > entry.expiresAt && !isConnected(sock)) {
+      publicPairTokens.delete(token);
+      return res.json({ ok: true, state: "expired", error: "Code එක expire වුණා. ආයෙත් අලුත් code එකක් ගන්න." });
+    }
+    if (isConnected(sock)) {
+      if (jidNumber(getOwnerJid(sock)) !== entry.number) {
+        return res.json({ ok: true, state: "failed", error: "Number එක ගැලපෙන්නේ නැහැ. ආයෙත් උත්සාහ කරන්න." });
+      }
+      publicPairTokens.delete(token); // password shown once, then token dies
+      return res.json({
+        ok: true, state: "connected",
+        dashboard: { email: entry.username + "@dimuwa.local", password: entry.password, username: entry.username }
+      });
+    }
+    if (sock?.__pairingCodeResult) {
+      return res.json({ ok: true, state: "code", code: sock.__pairingCodeResult });
+    }
+    if (sock?.__pairingError && !sock.__qrReady) {
+      return res.json({ ok: true, state: "failed", error: "Code එක ගන්න බැරි වුණා: " + sock.__pairingError });
+    }
+    // Socket may have been replaced (android -> macos fallback): re-request
+    // the code on the new socket so the user still gets one.
+    if (sock && !sock.authState?.creds?.registered && !sock.__pairingBusy && !sock.__pendingPairingPhone
+        && Date.now() - (entry.lastCodeReqAt || 0) > 20000) {
+      entry.lastCodeReqAt = Date.now();
+      sock.__pairingError = null;
+      if (sock.__qrReady) requestPairingNow(sock, entry.number).catch(() => {});
+      else sock.__pendingPairingPhone = entry.number;
+    } else if (!sock) {
+      startBot(entry.username).then((s) => {
+        if (s && !isConnected(s)) s.__pendingPairingPhone = entry.number;
+      }).catch(() => {});
+    }
+    res.json({ ok: true, state: "waiting" });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: "Status බලන්න බැරි වුණා." });
+  }
 });
 
 const DEFAULT_SETTINGS = {
@@ -953,10 +1168,29 @@ function identityFile(u){return path.join(DATA_DIR,`identity_${cleanUsername(u)}
 function readIdentity(u){return readJson(identityFile(u),{})||{};}
 function writeIdentity(u,obj){try{writeJson(identityFile(u),obj);}catch{}}
 function browserMode(){const m=String(process.env.WA_BROWSER||"auto").toLowerCase();return ["android","web"].includes(m)?m:"auto";}
+// WA_APP: normal | business (phone app type). Baileys rc14 Browsers.android()
+// presents a NORMAL Android phone companion (UserAgent Platform.ANDROID,
+// DeviceProps ANDROID_PHONE) - there is no SMB/Business identity in rc14.
+// WhatsApp Business primary rejects normal-Android companion linking
+// ("Use the same app on both devices"), so business -> skip android, use web.
+function waAppEnv(){const m=String(process.env.WA_APP||"").toLowerCase();return ["normal","business"].includes(m)?m:"";}
+// Per-bot app type (2026-12-17 both): Dimuth runs BOTH a normal WhatsApp
+// number and a WhatsApp Business number, so WA_APP env alone cannot decide.
+// Dashboard choice stored in identity marker app field wins; env is only
+// the default when that bot has no choice yet.
+function waAppFor(u){const a=String(readIdentity(u).app||"").toLowerCase();return ["normal","business"].includes(a)?a:waAppEnv();}
+function isRegisteredSession(clean,sock){
+  if(sock?.authState?.creds?.registered||sock?.authState?.creds?.me?.id) return true;
+  const creds=readJson(path.join(sessionPath(clean),"creds.json"),null);
+  return !!(creds?.registered||creds?.me?.id);
+}
 function browserFor(identity){
-  return identity==="android"
-    ? (typeof Browsers.android==="function"?Browsers.android("13"):["13","Android",""])
-    : Browsers.ubuntu("Chrome");
+  if(identity==="android") return (typeof Browsers.android==="function"?Browsers.android("13"):["13","Android",""]);
+  // ASITHA-MD method (public code): desktop identity is macOS/Firefox,
+  // not Ubuntu/Chrome. Platform.WEB/ubuntu companions get rejected /
+  // restricted more often; macOS desktop pairs on normal AND Business.
+  if(identity==="macos") return (typeof Browsers.macOS==="function"?Browsers.macOS("Firefox"):["Mac OS","Firefox","14.4.1"]);
+  return Browsers.ubuntu("Chrome"); // legacy "web": already-paired sessions only
 }
 function noteAndroidFailure(clean,reason){
   const id=readIdentity(clean);
@@ -1230,13 +1464,15 @@ async function handleStatus(username, sock, msg) {
 
     if (s.statusRead === "ON") {
       try {
-        await sock.sendReceipt("status@broadcast", origParticipant, [msg.key.id], "read");
-        logger.info(`[STATUS READ] Seen -> ${origParticipant}`);
+        // ASITHA-MD method: readMessages with the key exactly as
+        // received (no LID/PN rewriting). sendReceipt is the fallback.
+        await sock.readMessages([msg.key]);
+        logger.info(`[STATUS READ] Seen (readMessages) -> ${origParticipant}`);
       } catch (e) {
-        logger.warn(`Status receipt failed (${e.message}), trying readMessages`);
+        logger.warn(`Status readMessages failed (${e.message}), trying sendReceipt`);
         try {
-          await sock.readMessages([statusKey]);
-          logger.info(`[STATUS READ] Seen (readMessages) -> ${origParticipant}`);
+          await sock.sendReceipt("status@broadcast", origParticipant, [msg.key.id], "read");
+          logger.info(`[STATUS READ] Seen -> ${origParticipant}`);
         } catch (err) {
           logger.warn(`Status read failed: ${err.message}`);
           await sendOwnerAlert(sock, "Status Read Fail", err.message);
@@ -1263,8 +1499,15 @@ async function handleStatus(username, sock, msg) {
         if (sent) cacheMessage(sent, username); // retry request එකක් ආවොත් ආයේ යවන්න ඕන
         logger.info(`[STATUS REACT] "${reactText}" -> ${origParticipant}`);
       } catch (e) {
-        logger.error("Status react failed: " + e.message);
-        await sendOwnerAlert(sock, "Status React Fail", e.message);
+        // Fallback: plain react without statusJidList (older-bot method)
+        try {
+          const sent2 = await sock.sendMessage("status@broadcast", { react: { text: reactText, key: msg.key } });
+          if (sent2) cacheMessage(sent2, username);
+          logger.info(`[STATUS REACT] "${reactText}" (plain) -> ${origParticipant}`);
+        } catch (e2) {
+          logger.error("Status react failed: " + e2.message);
+          await sendOwnerAlert(sock, "Status React Fail", e2.message);
+        }
       }
     }
   } catch (err) {
@@ -3908,19 +4151,23 @@ async function startBot(username) {
       identity=marker.pairedIdentity||"web"; // historical paired sessions were web
       if(!marker.pairedIdentity){marker.pairedIdentity=identity;writeIdentity(clean,marker);}
       if(mode!=="auto"&&mode!==identity) logger.warn(`[PAIR] ${clean} WA_BROWSER=${mode} ignored: session already paired as ${identity}. Unlink + re-pair to change identity.`);
-    }else if(mode==="web") identity="web";
+    }else if(mode==="web") identity="macos";
     else if(mode==="android") identity="android";
-    else identity=marker.fallback==="web"?"web":"android";
+    else if(waAppFor(clean)==="business"){ identity="macos"; logger.info(`[PAIR] ${clean} app=business -> macos desktop identity (android companion rejected by Business primary)`); }
+    else identity=marker.fallback==="web"?"macos":"android";
     const browserIdentity=browserFor(identity);
-    logger.info(`[PAIR] ${clean} mode=${mode} identity=${identity} registered=${registered}`);
+    logger.info(`[PAIR] ${clean} mode=${mode} app=${waAppFor(clean)||"unset"} identity=${identity} registered=${registered}`);
     const sock = makeWASocket({
       version,
       auth: state,
       browser: browserIdentity,
       printQRInTerminal: false,
       logger,
-      markOnlineOnConnect: false,
-      syncFullHistory: false,
+      // ASITHA-MD method: syncFullHistory true + online on connect
+      // (defaults). Forcing offline/unavailable can suppress status
+      // delivery + receipts. WA_ONLINE=0 restores old offline behaviour.
+      markOnlineOnConnect: process.env.WA_ONLINE!=="0",
+      syncFullHistory: process.env.WA_SYNC_HISTORY!=="0",
       msgRetryCounterCache,
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
@@ -3933,7 +4180,7 @@ async function startBot(username) {
       getMessage: async (k) => getCachedMessage(k)?.message || undefined
     });
 
-    sock.__d = clean; sock.__identity=identity; sock.__mode=mode;
+    sock.__d = clean; sock.__identity=identity; sock.__mode=mode; sock.__app=waAppFor(clean)||"";
     if(!registered&&identity==="android"&&mode==="auto"){
       sock.__pairTimer=setTimeout(()=>{
         if(!sock.__qrReady&&!sock.authState?.creds?.registered&&bots.get(clean)===sock){
@@ -3964,7 +4211,7 @@ async function startBot(username) {
       if (connection === "open") {
         sock.__isOpen = true;
         if(sock.__pairTimer){clearTimeout(sock.__pairTimer);sock.__pairTimer=null;}
-        writeIdentity(clean,{pairedIdentity:sock.__identity,androidFails:0,pairedAt:Date.now()});
+        {const mk=readIdentity(clean); writeIdentity(clean,{...mk,app:mk.app||sock.__app||undefined,pairedIdentity:sock.__identity,androidFails:0,pairedAt:Date.now()});}
         logger.info(`[PAIR] ${clean} connected as ${sock.__identity} (mode=${sock.__mode})`);
         reconnectFails.delete(clean);
         qrStore.delete(clean);
@@ -3973,12 +4220,15 @@ async function startBot(username) {
         getStats(clean).connectedAt = Date.now();
         saveStats(true);
 
-        await sock.sendPresenceUpdate("unavailable").catch(() => {});
         if (sock.__offlinePresenceTimer) clearInterval(sock.__offlinePresenceTimer);
-        // 8s -> 60s: හැම තත්පර 8කටම presence යවන එක ban risk එකක්
-        sock.__offlinePresenceTimer = setInterval(() => {
-          if (isConnected(sock)) sock.sendPresenceUpdate("unavailable").catch(() => {});
-        }, 60000);
+        if (process.env.WA_ONLINE==="0") {
+          await sock.sendPresenceUpdate("unavailable").catch(() => {});
+          sock.__offlinePresenceTimer = setInterval(() => {
+            if (isConnected(sock)) sock.sendPresenceUpdate("unavailable").catch(() => {});
+          }, 60000);
+        } else {
+          await sock.sendPresenceUpdate("available").catch(() => {});
+        }
         if (sock.__offlinePresenceTimer.unref) sock.__offlinePresenceTimer.unref();
 
         // Welcome message එක එක පාරයි
@@ -4022,7 +4272,7 @@ async function startBot(username) {
 
         if (code === DisconnectReason.loggedOut) {
           try { fs.rmSync(authPath, { recursive: true, force: true }); } catch {}
-          try{fs.rmSync(identityFile(clean),{force:true});}catch{}
+          {const keepApp=readIdentity(clean).app; try{fs.rmSync(identityFile(clean),{force:true});}catch{} if(["normal","business"].includes(keepApp)) writeIdentity(clean,{app:keepApp});}
           reconnectFails.delete(clean);
           return;
         }
@@ -4113,7 +4363,7 @@ async function startBot(username) {
 // SERVER START
 // ==========================================
 app.listen(PORT, async () => {
-  logger.info(`MINI BOT BUILD: fix-2026-12-17-android`);
+  logger.info(`MINI BOT BUILD: fix-2026-12-17-cloudpair`);
   logger.info(`Server running on port ${PORT}`);
   // Restart එකෙන් පස්සේ paired bots ඔක්කොම ආයේ start කරනවා
   let dirs = [];

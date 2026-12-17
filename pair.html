@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DIMUWA MINI BOT V6 — Cloud Pair</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0a0a0a;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:24px 14px}
+  .wrap{width:100%;max-width:480px}
+  .logo{width:92px;height:92px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 14px;border:3px solid #ff7a00;box-shadow:0 0 34px rgba(255,122,0,.55)}
+  h1{text-align:center;font-size:26px;letter-spacing:1px}
+  h1 span{color:#ff7a00}
+  .sub{text-align:center;color:#bbb;margin:8px 0 22px;font-size:14px;line-height:1.6}
+  .card{background:#141414;border:1px solid rgba(255,122,0,.35);border-radius:18px;padding:20px;margin-bottom:16px}
+  .step{display:flex;gap:12px;margin-bottom:14px}
+  .num{flex:0 0 28px;height:28px;border-radius:50%;background:#ff7a00;color:#000;font-weight:900;display:flex;align-items:center;justify-content:center}
+  .step p{font-size:14px;line-height:1.6;color:#e8e8e8}
+  label{display:block;font-size:13px;color:#ffb26b;margin:14px 0 6px;font-weight:700}
+  input[type=tel]{width:100%;padding:14px;border-radius:12px;border:1px solid #333;background:#000;color:#fff;font-size:18px;letter-spacing:1px}
+  input[type=tel]:focus{outline:2px solid #ff7a00}
+  .apps{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  .app{padding:14px 8px;border-radius:12px;border:1px solid #333;background:#000;color:#fff;cursor:pointer;font-size:14px;line-height:1.5;text-align:center}
+  .app.sel{border-color:#ff7a00;background:rgba(255,122,0,.14);box-shadow:0 0 16px rgba(255,122,0,.35)}
+  .app small{display:block;color:#aaa;font-size:11px}
+  button.main{width:100%;margin-top:18px;padding:16px;border:0;border-radius:12px;background:#ff7a00;color:#000;font-size:17px;font-weight:900;cursor:pointer}
+  button.main:disabled{opacity:.5;cursor:wait}
+  .code{font-size:40px;letter-spacing:8px;font-weight:900;color:#ff7a00;text-align:center;text-shadow:0 0 25px rgba(255,122,0,.7);margin:12px 0;word-break:break-all}
+  .msg{text-align:center;font-size:14px;line-height:1.7;color:#e8e8e8}
+  .err{color:#ff6b6b}
+  .ok{color:#5ee07a}
+  .creds{background:#000;border:1px dashed rgba(255,122,0,.6);border-radius:12px;padding:14px;margin-top:14px;font-size:14px;line-height:1.9;word-break:break-all}
+  .creds b{color:#ffb26b}
+  a.dash{display:block;text-align:center;margin-top:16px;padding:14px;border-radius:12px;border:1px solid #ff7a00;color:#ff7a00;text-decoration:none;font-weight:800}
+  .foot{text-align:center;color:#777;font-size:12px;margin-top:18px;line-height:1.7}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" src="https://files.catbox.moe/7sjtde.jfif" alt="DIMUWA MINI BOT V6">
+  <h1>DIMUWA <span>MINI BOT V6</span></h1>
+  <p class="sub">☁️ Free Cloud Bot — VPS / Heroku ඕන නැහැ.<br>Number එක දාලා pair කළාම bot එක 24/7 cloud එකේ run වෙනවා.</p>
+
+  <div class="card">
+    <div class="step"><div class="num">1</div><p>WhatsApp number එක country code එකත් එක්ක දාන්න (උදා: <b>9477xxxxxxx</b>), app එක තෝරලා <b>Get Pairing Code</b> ඔබන්න.</p></div>
+    <div class="step"><div class="num">2</div><p>WhatsApp → <b>Linked Devices</b> → <b>Link with phone number</b> ගිහින් code එක දාන්න.</p></div>
+    <div class="step"><div class="num">3</div><p>Connected වුණාම WhatsApp එකේ <b>.menu</b> කියලා යවන්න. එච්චරයි! 🎉</p></div>
+
+    <label for="number">📱 WhatsApp Number</label>
+    <input type="tel" id="number" inputmode="numeric" autocomplete="tel" placeholder="9477xxxxxxx">
+
+    <label>WhatsApp App එක</label>
+    <div class="apps">
+      <button type="button" class="app sel" id="appNormal">📱 සාමාන්‍ය WhatsApp<small>Normal — View Once වැඩ</small></button>
+      <button type="button" class="app" id="appBusiness">💼 WhatsApp Business<small>Business — pair වෙනවා</small></button>
+    </div>
+
+    <button class="main" id="goBtn">🔐 GET PAIRING CODE</button>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <p class="msg" id="statusMsg">Code එක ගන්නවා...</p>
+    <div class="code hidden" id="codeBox"></div>
+    <p class="msg hidden" id="codeHint">WhatsApp → Linked Devices → Link with phone number → මේ code එක දාන්න.<br>Code එක විනාඩි කීපයකින් expire වෙනවා, ඉක්මනට දාන්න.</p>
+    <div class="creds hidden" id="credsBox"></div>
+    <a class="dash hidden" id="dashLink" href="/">⚙️ Dashboard Settings අරින්න</a>
+  </div>
+
+  <p class="foot">DIMUWA MINI BOT V6 • Creator: Dimuth Sathsara<br>ඔයාගේ number එකට bot එකක් විතරයි. දැනටමත් connected නම් ආයෙත් pair කරන්න බැහැ.</p>
+</div>
+
+<script>
+"use strict";
+var app = "normal";
+var token = null;
+var pollTimer = null;
+var $ = function (id) { return document.getElementById(id); };
+
+function setApp(a) {
+  app = a;
+  $("appNormal").classList.toggle("sel", a === "normal");
+  $("appBusiness").classList.toggle("sel", a === "business");
+}
+$("appNormal").addEventListener("click", function () { setApp("normal"); });
+$("appBusiness").addEventListener("click", function () { setApp("business"); });
+
+function showStatus(text, cls) {
+  var el = $("statusMsg");
+  el.textContent = text;
+  el.className = "msg" + (cls ? " " + cls : "");
+}
+
+async function start() {
+  var number = $("number").value.replace(/\D/g, "").replace(/^00/, "");
+  if (number.charAt(0) === "0") number = "94" + number.slice(1);
+  if (!/^\d{10,15}$/.test(number)) {
+    $("resultCard").classList.remove("hidden");
+    showStatus("❌ හරි number එකක් දාන්න. Country code එකත් එක්ක (උදා: 9477xxxxxxx)", "err");
+    return;
+  }
+  $("goBtn").disabled = true;
+  $("resultCard").classList.remove("hidden");
+  $("codeBox").classList.add("hidden");
+  $("codeHint").classList.add("hidden");
+  $("credsBox").classList.add("hidden");
+  $("dashLink").classList.add("hidden");
+  showStatus("⏳ Code එක ගන්නවා... තත්පර කීපයක් ඉන්න.");
+  try {
+    var r = await fetch("/pair/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: number, app: app })
+    });
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok || !d.ok) {
+      showStatus("❌ " + (d.error || "Pairing පටන් ගන්න බැරි වුණා. ආයෙත් උත්සාහ කරන්න."), "err");
+      $("goBtn").disabled = false;
+      return;
+    }
+    token = d.token;
+    poll();
+    pollTimer = setInterval(poll, 3000);
+  } catch (e) {
+    showStatus("❌ Server එකට connect වෙන්න බැහැ. ආයෙත් උත්සාහ කරන්න.", "err");
+    $("goBtn").disabled = false;
+  }
+}
+
+async function poll() {
+  if (!token) return;
+  try {
+    var r = await fetch("/pair/status?token=" + encodeURIComponent(token));
+    var d = await r.json().catch(function () { return {}; });
+    if (!r.ok || !d.ok) {
+      clearInterval(pollTimer);
+      showStatus("❌ " + (d.error || "Session එක expire වුණා. ආයෙත් code එකක් ගන්න."), "err");
+      $("goBtn").disabled = false;
+      return;
+    }
+    if (d.state === "code" && d.code) {
+      $("codeBox").textContent = d.code;
+      $("codeBox").classList.remove("hidden");
+      $("codeHint").classList.remove("hidden");
+      showStatus("🔐 Pairing code එක ලැබුණා! WhatsApp එකෙන් link කරන්න.");
+    } else if (d.state === "waiting") {
+      showStatus("⏳ Code එක එනකම් ඉන්නවා...");
+    } else if (d.state === "connected") {
+      clearInterval(pollTimer);
+      $("codeBox").classList.add("hidden");
+      $("codeHint").classList.add("hidden");
+      showStatus("✅ Connected! දැන් WhatsApp එකේ .menu කියලා යවන්න. 🎉", "ok");
+      if (d.dashboard) {
+        var box = $("credsBox");
+        box.replaceChildren();
+        var lines = [
+          ["Dashboard login (email): ", d.dashboard.email],
+          ["Password: ", d.dashboard.password],
+          ["Bot username: ", d.dashboard.username]
+        ];
+        var head = document.createElement("div");
+        head.textContent = "⚙️ Settings වෙනස් කරන්න මේ login එක save කරගන්න (එක පාරයි පෙන්නන්නේ):";
+        box.appendChild(head);
+        lines.forEach(function (pair) {
+          var row = document.createElement("div");
+          var b = document.createElement("b");
+          b.textContent = pair[0];
+          row.appendChild(b);
+          row.appendChild(document.createTextNode(pair[1]));
+          box.appendChild(row);
+        });
+        box.classList.remove("hidden");
+        $("dashLink").classList.remove("hidden");
+      }
+      $("goBtn").disabled = false;
+    } else if (d.state === "failed" || d.state === "expired") {
+      clearInterval(pollTimer);
+      showStatus("❌ " + (d.error || "Pairing fail වුණා. ආයෙත් code එකක් ගන්න."), "err");
+      $("goBtn").disabled = false;
+    }
+  } catch (e) { /* network blip — next poll retries */ }
+}
+
+$("goBtn").addEventListener("click", start);
+$("number").addEventListener("keydown", function (e) { if (e.key === "Enter") start(); });
+</script>
+</body>
+</html>

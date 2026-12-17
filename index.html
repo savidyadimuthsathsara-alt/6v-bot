@@ -266,7 +266,7 @@
   <div class="grid">
     <div class="card">
       <h3>📱 Pairing Code</h3>
-      <p class="card-description">Enter bot username and WhatsApp number to link via code.</p>
+      <p class="card-description">Enter bot username and WhatsApp number to link via code. ☁️ Public cloud pairing page එක: <a href="/pair" style="color:#ff7a00;font-weight:800">/pair</a> — ඕන කෙනෙක්ට number එක දාලා pair කරන්න පුළුවන්.</p>
       <div class="input-group">
         <label>BOT USERNAME</label>
         <input id="username" type="text" placeholder="e.g. MyBot" autocomplete="off">
@@ -283,6 +283,15 @@
       <div class="button-row">
         <button class="btn primary" id="pairBtn" onclick="getPairingCode()">🔐 GET PAIRING CODE</button>
         <button class="btn" onclick="copyPairingCode()">📋 COPY CODE</button>
+      </div>
+      <p class="card-description">මුලින් මේ bot username එකට අදාළ number එකේ app එක තෝරන්න (bot එකෙන් bot එකට වෙන වෙනම save වෙනවා):</p>
+      <div class="button-row">
+        <button class="btn success" onclick="setAppType('normal')">📱 සාමාන්‍ය WhatsApp (Android — View Once)</button>
+        <button class="btn primary" onclick="setAppType('business')">💼 WhatsApp Business (Web — pair වෙනවා, View Once නැති වෙන්න පුළුවන්)</button>
+      </div>
+      <p class="card-description" id="appTypeStatus">App එක තෝරලා, ඊට පස්සේ Pairing Code / QR ගන්න.</p>
+      <div class="button-row">
+        <button class="btn" onclick="pairWebFallback()">🌐 ANDROID FAIL වුණා — WEB එකෙන් PAIR කරන්න</button>
       </div>
       <div class="pairing-box">
         <div id="pairingResult" class="empty">Pairing code will appear here.</div>
@@ -314,6 +323,7 @@
       <div class="detail"><span>WhatsApp ID</span><span id="detailJid">-</span></div>
       <div class="detail"><span>Connected Since</span><span id="detailSince">-</span></div>
       <div class="detail"><span>Identity (mode)</span><span id="detailIdentity">-</span></div>
+      <div class="detail"><span>App Type</span><span id="detailApp">-</span></div>
     </div>
   </div>
 </section>
@@ -460,6 +470,30 @@
     return country.dialCode + nationalNumber;
   }
   
+  async function setAppType(app) {
+    const u = getU(); if (!u) return;
+    const label = app === "business" ? "WhatsApp Business (Web)" : "සාමාන්‍ය WhatsApp (Android — View Once)";
+    if (!confirm(u + " bot එකට " + label + " තෝරන්නද? Pair වෙලා නැත්නම් session එක reset වෙලා අලුත් QR/code එකක් ගන්න වෙනවා.")) return;
+    try {
+      const d = await api(`/pair-app-type?username=${encodeURIComponent(u)}&app=${encodeURIComponent(app)}`, { method: "POST" });
+      toast(d.message || "App type saved", "success");
+      if($("appTypeStatus")) $("appTypeStatus").textContent = d.message || label;
+      $("pairingResult").textContent = d.message || "දැන් අලුත් QR / pairing code එකක් ගන්න.";
+      setTimeout(loadAll, 1500);
+    } catch (e) { toast(e.message, "error"); }
+  }
+
+  async function pairWebFallback() {
+    const u = getU(); if (!u) return;
+    if (!confirm("Web identity එකට මාරු වෙලා pair කරන්නද? (Business WhatsApp වලට මේක ඕන)")) return;
+    try {
+      const d = await api(`/pair-web-fallback?username=${encodeURIComponent(u)}`, { method: "POST" });
+      toast(d.message || "Web fallback ready", "success");
+      $("pairingResult").textContent = d.message || "Web fallback ready. Get a new QR / pairing code.";
+      loadAll();
+    } catch (e) { toast(e.message, "error"); }
+  }
+
   async function getPairingCode() {
     const u = getU(); const p = getP(); if(!u || !p) return;
     const btn = $("pairBtn"); btn.disabled = true; btn.innerHTML = `<div class="spinner"></div> REQUESTING...`;
@@ -527,6 +561,8 @@
       $("detailJid").textContent = b.jid || "-";
       $("detailSince").textContent = b.connectedAt ? new Date(b.connectedAt).toLocaleString() : "-";
       if($("detailIdentity")) $("detailIdentity").textContent = (b.identity||"-") + " (" + (b.mode||"auto") + ")";
+      if($("detailApp")) $("detailApp").textContent = b.app === "business" ? "WhatsApp Business" : b.app === "normal" ? "සාමාන්‍ය WhatsApp" : (b.app || "not selected");
+      if($("appTypeStatus") && (b.app === "business" || b.app === "normal")) $("appTypeStatus").textContent = "මේ bot එකට තෝරලා තියෙන්නේ: " + (b.app === "business" ? "WhatsApp Business (Web)" : "සාමාන්‍ය WhatsApp (Android — View Once)");
       updateUI(b.connected === true || String(b.status).toLowerCase() === "connected");
     } catch(e) { updateUI(false); }
   }
